@@ -12,12 +12,13 @@
  *   - copies stdout/stderr (the runtime logs with printf) to logcat and to
  *     runtime.log beside the game's files;
  *   - points argv[0] at <files>/Trap_Gunner and chdirs there;
- *   - keeps the Back button for the game (it acts as Escape: the system menu);
- *   - starts the touch controls (tg_touch_pad.c).
+ *   - keeps the Back button for the game and starts the touch controls
+ *     (tg_touch_pad.c: Back acts as Escape, the system menu).
  */
 #include <SDL3/SDL.h>
 
 #include <android/log.h>
+#include <jni.h>
 #include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -84,15 +85,25 @@ static void start_log_pump(const char *dir) {
     if (pthread_create(&t, NULL, log_pump, NULL) == 0) pthread_detach(t);
 }
 
-/* ---- Back button: Escape for the game -------------------------------------- */
-static bool SDLCALL back_as_escape(void *userdata, SDL_Event *e) {
-    (void)userdata;
-    if ((e->type == SDL_EVENT_KEY_DOWN || e->type == SDL_EVENT_KEY_UP) &&
-        e->key.scancode == SDL_SCANCODE_AC_BACK) {
-        e->key.scancode = SDL_SCANCODE_ESCAPE;
-        e->key.key = SDLK_ESCAPE;
+/* The runtime's "restart" (after changing mods, for example). On a PC it
+ * re-executes itself; here GameActivity.relaunchApp() queues a fresh start
+ * of the app and this process ends, so the new one picks up the changes. */
+void psx_relaunch_self(int argc, char **argv) {
+    (void)argc; (void)argv;
+    fprintf(stdout, "tg_android: relaunching the app\n");
+    fflush(stdout);
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject act = (jobject)SDL_GetAndroidActivity();
+    if (env && act) {
+        jclass cls = (*env)->GetObjectClass(env, act);
+        jmethodID m = cls ? (*env)->GetMethodID(env, cls, "relaunchApp", "()V") : NULL;
+        if (m) (*env)->CallVoidMethod(env, act, m);
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+        (*env)->DeleteLocalRef(env, act);
+        if (cls) (*env)->DeleteLocalRef(env, cls);
     }
-    return true;
+    usleep(200 * 1000);   /* let the activity manager take the start request */
+    _exit(0);
 }
 
 /* SDLActivity.getMainFunction() == "main": found with dlsym, so exported. */
@@ -111,7 +122,6 @@ int main(int argc, char **argv) {
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");      /* taps drive the launcher */
     SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
     SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "1");   /* stop the game in the background */
-    SDL_AddEventWatch(back_as_escape, NULL);
     tg_touch_pad_init();
 
     /* argv[0] is SDL's "app_process"; the runtime wants its own folder. */

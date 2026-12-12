@@ -1,6 +1,7 @@
 package com.hatdagger.trapgunner;
 
 import android.content.Context;
+import android.content.Intent;
 import android.net.wifi.WifiManager;
 import android.os.Bundle;
 
@@ -42,6 +43,16 @@ public class GameActivity extends SDLActivity {
         } catch (RuntimeException ignored) {
             lanLock = null;
         }
+    }
+
+    /**
+     * Called from native code (tg_android_main.c psx_relaunch_self) when the
+     * game asks to restart itself; the process exits right after.
+     */
+    public void relaunchApp() {
+        Intent i = new Intent(getApplicationContext(), SetupActivity.class);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        getApplicationContext().startActivity(i);
     }
 
     @Override

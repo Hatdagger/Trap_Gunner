@@ -137,7 +137,12 @@ static int count_physical_pads(void) {
 
 /* Attach the touch pad when no physical pad is connected, detach otherwise. */
 static void reconcile_locked(void) {
-    if (!SDL_WasInit(SDL_INIT_GAMEPAD)) return;
+    if (!SDL_WasInit(SDL_INIT_GAMEPAD)) {
+        /* Subsystem shut down: SDL already freed the virtual pad. */
+        T.vjoy = NULL; T.vjoy_id = 0;
+        return;
+    }
+    if (T.vjoy && !SDL_GetJoystickFromID(T.vjoy_id)) { T.vjoy = NULL; T.vjoy_id = 0; }
     T.physical_pads = count_physical_pads();
     if (T.physical_pads > 0 && T.vjoy) {
         SDL_CloseJoystick(T.vjoy);
@@ -205,12 +210,32 @@ static bool SDLCALL on_event(void *userdata, SDL_Event *e) {
     return true;
 }
 
+/* Back button: Escape for the game (its system menu). */
+static bool SDLCALL back_as_escape(void *userdata, SDL_Event *e) {
+    (void)userdata;
+    if ((e->type == SDL_EVENT_KEY_DOWN || e->type == SDL_EVENT_KEY_UP) &&
+        e->key.scancode == SDL_SCANCODE_AC_BACK) {
+        e->key.scancode = SDL_SCANCODE_ESCAPE;
+        e->key.key = SDLK_ESCAPE;
+    }
+    return true;
+}
+
+/* (Re)install the event watches. An SDL_Quit between the launcher and the
+ * game clears every watch, so this runs again whenever a new window shows. */
+static void arm_watches(void) {
+    SDL_RemoveEventWatch(on_event, NULL);
+    SDL_RemoveEventWatch(back_as_escape, NULL);
+    SDL_AddEventWatch(back_as_escape, NULL);
+    SDL_AddEventWatch(on_event, NULL);
+}
+
 void tg_touch_pad_init(void) {
     memset(&T, 0, sizeof T);
     for (int f = 0; f < MAX_FINGERS; f++) T.finger_ctrl[f] = -1;
     T.mu = SDL_CreateMutex();
     T.want_visible = 1;
-    SDL_AddEventWatch(on_event, NULL);
+    arm_watches();
 }
 
 /* ---- drawing -------------------------------------------------------------- */
@@ -516,7 +541,12 @@ static void draw_pad(SDL_Window *win) {
 }
 
 bool tg_touch_pad_swap_window(SDL_Window *window) {
+    static SDL_Window *s_last_window = NULL;
     int show = 0;
+    if (T.mu && window != s_last_window) {   /* launcher -> game, or a re-created window */
+        s_last_window = window;
+        arm_watches();
+    }
     if (T.mu) {
         SDL_LockMutex(T.mu);
         reconcile_locked();

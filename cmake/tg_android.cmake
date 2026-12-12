@@ -184,6 +184,12 @@ function(tg_android_apply target)
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);")
+        if(ANDROID)
+            # Keep SDL up between the launcher and the game: a full
+            # SDL_Quit + SDL_Init inside one Android activity is fragile.
+            _tg_replace(_c "    s_quit_sdl = quit_sdl;" "    s_quit_sdl = false; (void)quit_sdl;")
+            _tg_replace(_c "static bool s_quit_sdl = true;" "static bool s_quit_sdl = false;")
+        endif()
         get_filename_component(_home "${RECOMP_UI_ROOT}/src/common/launcher_platform_sdl3.c" DIRECTORY)
         _tg_android_write("launcher_platform_sdl3.c" "${_c}" _lp_out)
         _tg_android_swap(${target} "${_lp}" "${_lp_out}" "${_home}")
@@ -217,6 +223,21 @@ function(tg_android_apply target)
         _tg_android_write("launcher_imgui.cpp" "${_c}" _li_out)
         _tg_android_swap(${target} "${_li}" "${_li_out}" "${_home}")
     endif()
+    # Relaunch (after mod changes etc.) re-execs /proc/self/exe on Linux,
+    # which on Android is the system's app_process. tg_android_main.c has
+    # the Android version (restart the app through the activity).
+    _tg_android_find_source(${target} "/host_overlay.c" _ho)
+    _tg_android_read("${_ho}" _c)
+    _tg_replace(_c "#include <mach-o/dyld.h>
+#endif
+void psx_relaunch_self(int argc, char** argv) {"
+"#include <mach-o/dyld.h>
+#endif
+void psx_relaunch_self_desktop_unused(int argc, char** argv);
+void psx_relaunch_self_desktop_unused(int argc, char** argv) {")
+    _tg_android_write("host_overlay.c" "${_c}" _ho_out)
+    _tg_android_swap(${target} "${_ho}" "${_ho_out}" "${PSXRECOMP_ROOT}/runtime/src")
+
     _tg_android_find_source(${target} "/psx_fiber.c" _fiber)
     _tg_android_swap(${target} "${_fiber}" "${TG_ANDROID_SRC}/psx_fiber_aarch64.c"
                      "${PSXRECOMP_ROOT}/runtime/src")
