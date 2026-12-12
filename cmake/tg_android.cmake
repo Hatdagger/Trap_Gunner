@@ -213,6 +213,14 @@ function(tg_android_apply target)
     endif()
 
     # -- Android only -----------------------------------------------------------
+    # recomp-ui leaves its fonts/images unstaged on Android (it expects them
+    # inside the APK); this port reads them from the app's files folder like
+    # a PC build, so stage them the desktop way (they go into payload.zip).
+    if(COMMAND _recomp_ui_stage_assets)
+        _recomp_ui_stage_assets(${target} "psx")
+    else()
+        message(FATAL_ERROR "tg android: recomp-ui asset staging not available")
+    endif()
     # recomp-ui's Android branch still uses the SDL2 name of this call.
     if(RECOMP_UI_ROOT)
         _tg_android_find_source(${target} "/launcher_imgui.cpp" _li)

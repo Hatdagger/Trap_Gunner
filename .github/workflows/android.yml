@@ -156,6 +156,9 @@ jobs:
           ( cd "$P" && zip -qr -X "../$APP/assets/payload.zip" . )
           sha256sum "$APP/assets/payload.zip" | cut -d' ' -f1 > "$APP/assets/payload.stamp"
           unzip -l "$APP/assets/payload.zip" | tail -1
+          # The launcher cannot draw without its fonts.
+          unzip -l "$APP/assets/payload.zip" | grep -q "assets/fonts/LatoLatin-Regular.ttf" \
+            || { echo "::error::payload is missing the launcher fonts"; exit 1; }
 
       - name: Java 17
         uses: actions/setup-java@v4
