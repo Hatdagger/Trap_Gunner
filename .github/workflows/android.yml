@@ -129,7 +129,10 @@ jobs:
           MAIN="$(find "$B" -name libmain.so | head -n1)"
           SDLSO="$(find "$B" -name 'libSDL3.so' | head -n1)"
           [[ -n "$SDLSO" ]] || SDLSO="$(find "$B" -name 'libSDL3.so.*' | head -n1)"
-          STRIP="$(find "${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME}}" -name llvm-strip -type f | head -n1)"
+          NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME}}"
+          STRIP="${NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          [[ -x "$STRIP" ]] || STRIP="$(find "$NDK" -name llvm-strip | head -n1)"
+          [[ -n "$STRIP" ]] || { echo "::error::llvm-strip not found in the NDK"; exit 1; }
           cp "$MAIN" "$APP/jniLibs/arm64-v8a/libmain.so"
           cp -L "$SDLSO" "$APP/jniLibs/arm64-v8a/libSDL3.so"
           "$STRIP" --strip-unneeded "$APP/jniLibs/arm64-v8a/"*.so
@@ -142,7 +145,7 @@ jobs:
           P=payload-stage
           rm -rf "$P"; mkdir -p "$P"
           for f in assets bios mods game.toml game_options.toml psx_game_version.txt; do
-            [[ -e "$B/$f" ]] && cp -r "$B/$f" "$P/"
+            if [[ -e "$B/$f" ]]; then cp -r "$B/$f" "$P/"; fi
           done
           cp "$B"/*.execution.json "$P/" 2>/dev/null || true
           ( cd "$P" && zip -qr -X "../$APP/assets/payload.zip" . )
