@@ -207,6 +207,16 @@ function(tg_android_apply target)
     endif()
 
     # -- Android only -----------------------------------------------------------
+    # recomp-ui's Android branch still uses the SDL2 name of this call.
+    if(RECOMP_UI_ROOT)
+        _tg_android_find_source(${target} "/launcher_imgui.cpp" _li)
+        _tg_android_read("${_li}" _c)
+        _tg_replace(_c "const char* base = SDL_AndroidGetInternalStoragePath();"
+                       "const char* base = SDL_GetAndroidInternalStoragePath();")
+        get_filename_component(_home "${RECOMP_UI_ROOT}/src/common/backends/imgui/launcher_imgui.cpp" DIRECTORY)
+        _tg_android_write("launcher_imgui.cpp" "${_c}" _li_out)
+        _tg_android_swap(${target} "${_li}" "${_li_out}" "${_home}")
+    endif()
     _tg_android_find_source(${target} "/psx_fiber.c" _fiber)
     _tg_android_swap(${target} "${_fiber}" "${TG_ANDROID_SRC}/psx_fiber_aarch64.c"
                      "${PSXRECOMP_ROOT}/runtime/src")
