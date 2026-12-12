@@ -110,8 +110,9 @@ jobs:
         run: |
           set -euo pipefail
           set -o pipefail
-          if ! cmake --build build-android --target psx-runtime -j"$(nproc)" > build-android.log 2>&1; then
-            grep -E "error:|Error |undefined reference|undefined symbol" build-android.log | head -60 || true
+          # -k 0: report every failing file in one run, not just the first.
+          if ! cmake --build build-android --target psx-runtime -j"$(nproc)" -- -k 0 > build-android.log 2>&1; then
+            grep -E "error:|Error |undefined reference|undefined symbol" build-android.log | sort | uniq | head -120 || true
             tail -80 build-android.log
             exit 1
           fi

@@ -218,4 +218,9 @@ function(tg_android_apply target)
         OUTPUT_NAME "main" PREFIX "lib" SUFFIX ".so"
         C_VISIBILITY_PRESET default CXX_VISIBILITY_PRESET default)
     target_link_options(${target} PRIVATE "-Wl,--no-undefined" "-Wl,-z,max-page-size=16384")
+    # Bionic's FORTIFY turns some valid desktop idioms into hard errors (e.g.
+    # realpath() into a buffer it cannot prove is PATH_MAX long, in the
+    # framework's overlay-compiler host code). The desktop builds do not use
+    # FORTIFY either.
+    target_compile_options(${target} PRIVATE "-U_FORTIFY_SOURCE" "-D_FORTIFY_SOURCE=0")
 endfunction()

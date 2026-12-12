@@ -95,6 +95,8 @@ static bool SDLCALL back_as_escape(void *userdata, SDL_Event *e) {
     return true;
 }
 
+/* SDLActivity.getMainFunction() == "main": found with dlsym, so exported. */
+__attribute__((visibility("default")))
 int main(int argc, char **argv) {
     const char *files = SDL_GetAndroidInternalStoragePath();
     char dir[1024];
