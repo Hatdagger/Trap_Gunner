@@ -216,7 +216,11 @@ function(tg_android_apply target)
     # recomp-ui leaves its fonts/images unstaged on Android (it expects them
     # inside the APK); this port reads them from the app's files folder like
     # a PC build, so stage them the desktop way (they go into payload.zip).
-    if(COMMAND _recomp_ui_stage_assets)
+    if(RECOMP_UI_ROOT AND EXISTS "${RECOMP_UI_ROOT}/cmake/recomp_ui_assets.cmake")
+        # Its console tables are set when it is included, in the including
+        # scope (recomp-ui includes it inside a function), so include it here.
+        set(RUI_ASSETS "${RECOMP_UI_ROOT}/assets")
+        include("${RECOMP_UI_ROOT}/cmake/recomp_ui_assets.cmake")
         _recomp_ui_stage_assets(${target} "psx")
     else()
         message(FATAL_ERROR "tg android: recomp-ui asset staging not available")
