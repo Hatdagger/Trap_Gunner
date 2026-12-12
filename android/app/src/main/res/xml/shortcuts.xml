@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="change_disc"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_change_disc"
+        android:shortcutLongLabel="@string/shortcut_change_disc_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.hatdagger.trapgunner"
+            android:targetClass="com.hatdagger.trapgunner.SetupActivity">
+            <extra android:name="change_disc" android:value="true" />
+        </intent>
+    </shortcut>
+</shortcuts>

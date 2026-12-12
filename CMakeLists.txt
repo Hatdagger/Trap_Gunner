@@ -22,7 +22,17 @@ if(EXISTS "${PSXRECOMP_ROOT}/lib/recomp-net/CMakeLists.txt")
 endif()
 set(PSX_SETUP_WIZARD ON CACHE BOOL
     "Advertise first-run setup wizard + Generate & rebuild in recomp-ui" FORCE)
-include("${PSXRECOMP_ROOT}/runtime/runtime.cmake")
+# Overlay helpers first: the Android build patches runtime.cmake itself
+# (cmake/tg_android.cmake); every other platform includes it unchanged.
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/tg_framework_overlay.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/tg_android.cmake")
+if(ANDROID)
+    # No Vulkan or OpenXR on the Android build; GLES only.
+    set(PSX_ENABLE_VULKAN OFF CACHE BOOL "" FORCE)
+    set(PSX_OPENXR OFF CACHE BOOL "" FORCE)
+endif()
+tg_android_runtime_cmake(TG_RUNTIME_CMAKE)
+include("${TG_RUNTIME_CMAKE}")
 
 # This project's own mod catalog. The FRAMEWORK stages it -- together with its
 # builtin psx.* packages -- into <exe-dir>/mods/bundled, and refuses to
@@ -51,10 +61,11 @@ psxrecomp_add_game_runtime(psx-runtime
 
 # Trap Gunner's launcher menu and runtime defaults, compiled from patched
 # copies of framework sources (the submodules themselves stay untouched).
-include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/tg_framework_overlay.cmake")
 tg_overlay_launcher_menu(psx-runtime)
 tg_overlay_runtime_defaults(psx-runtime)
 tg_overlay_dual_screen(psx-runtime)
+# Android / desktop GLES test: after the overlays, on their copies.
+tg_android_apply(psx-runtime)
 
 # Stage runtime configs next to the exe for direct build/ launches. Only copy
 # files that exist — never fail POST_BUILD when game_options.toml is absent.

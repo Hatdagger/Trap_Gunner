@@ -1,0 +1,62 @@
+// Trap Gunner for Android.
+//
+// The native side (libmain.so = the game, libSDL3.so) is NOT built by Gradle:
+// .github/workflows/android.yml builds it with CMake + the NDK and copies it
+// into src/main/jniLibs/arm64-v8a, puts SDL's Java glue under
+// src/main/java/org/libsdl/app, and the runtime data (assets, BIOS, mods,
+// game.toml ...) into src/main/assets/payload.zip. Gradle only packages.
+plugins {
+    id 'com.android.application'
+}
+
+def versionNameProp = project.findProperty('tgVersionName') ?: '0.0.0-dev'
+def versionCodeProp = (project.findProperty('tgVersionCode') ?: '1') as int
+
+android {
+    namespace = 'com.hatdagger.trapgunner'
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = 'com.hatdagger.trapgunner'
+        minSdk = 28
+        targetSdk = 35
+        versionCode = versionCodeProp
+        versionName = versionNameProp
+        ndk { abiFilters 'arm64-v8a' }
+    }
+
+    signingConfigs {
+        // A stable key so every build installs over the last one (keeps the
+        // imported disc, saves and settings). CI passes a secret keystore
+        // when the repository has one; otherwise the public test key in
+        // this folder is used (fine for sideloading, not for a store).
+        tg {
+            storeFile = file(project.findProperty('tgKeystore') ?: '../trapgunner-test.keystore')
+            storePassword = project.findProperty('tgKeystorePassword') ?: 'trapgunner'
+            keyAlias = project.findProperty('tgKeyAlias') ?: 'trapgunner'
+            keyPassword = project.findProperty('tgKeyPassword') ?: 'trapgunner'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false
+            signingConfig = signingConfigs.tg
+        }
+        debug {
+            signingConfig = signingConfigs.tg
+        }
+    }
+
+    packagingOptions {
+        jniLibs { useLegacyPackaging = false }
+    }
+    androidResources {
+        noCompress 'zip'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint { abortOnError = false }
+}

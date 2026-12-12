@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Trap Gunner</string>
+    <string name="shortcut_change_disc">Change disc</string>
+    <string name="shortcut_change_disc_long">Import a different disc image</string>
+</resources>

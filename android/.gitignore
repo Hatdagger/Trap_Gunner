@@ -1,0 +1,11 @@
+# Filled in by .github/workflows/android.yml before Gradle runs
+app/src/main/jniLibs/
+app/src/main/java/org/libsdl/
+app/src/main/assets/
+# Gradle
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/

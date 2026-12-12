@@ -1,0 +1,208 @@
+# Android APK for Trap Gunner (arm64).
+#
+#   native  CMake + the NDK build the game as libmain.so (+ libSDL3.so) from
+#           the same committed game C as the PC releases (cmake/tg_android.cmake
+#           has every Android difference).
+#   apk     Gradle packages those libraries, SDL's Java glue, and the runtime
+#           data (fonts/images, OpenBIOS, bundled mods, game.toml) as
+#           assets/payload.zip. The player's disc is imported on the device.
+#
+# Runs on pushes to the android branch and by hand (Actions > Android APK >
+# Run workflow). The APK is uploaded as the run's artifact; tick "publish" to
+# also put it on the rolling "android-preview" pre-release.
+#
+# Signing: repository secrets ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASSWORD /
+# ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD when set; otherwise the public test
+# key in android/ (stable, so updates install over each other).
+name: Android APK
+
+on:
+  push:
+    branches: [android]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Also publish to the android-preview pre-release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Version
+        id: ver
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="$(tr -d '[:space:]' < VERSION)"
+          BASE="${BASE#v}"
+          COUNT="$(git rev-list --count HEAD)"
+          echo "name=${BASE}-android.${COUNT}" >> "$GITHUB_OUTPUT"
+          echo "code=${COUNT}" >> "$GITHUB_OUTPUT"
+          echo "game=${BASE}" >> "$GITHUB_OUTPUT"
+          echo "APK ${BASE}-android.${COUNT} (versionCode ${COUNT})"
+
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build zip
+
+      - name: Prefetch SDL3 source
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f psxrecomp/tools/ci/prefetch_sdl3.sh ]]; then
+            bash psxrecomp/tools/ci/prefetch_sdl3.sh --out-dir "${GITHUB_WORKSPACE}/.cache/sdl3-src" || true
+          fi
+
+      - name: ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: android-arm64
+          max-size: 2G
+
+      - name: Configure (NDK, arm64-v8a)
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME}}"
+          echo "NDK: ${NDK}"
+          EXTRA=()
+          if [[ -f "${GITHUB_WORKSPACE}/.cache/sdl3-src/CMakeLists.txt" ]]; then
+            EXTRA+=("-DFETCHCONTENT_SOURCE_DIR_SDL3=${GITHUB_WORKSPACE}/.cache/sdl3-src")
+          fi
+          cmake -S . -B build-android -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="${NDK}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-28 \
+            -DANDROID_STL=c++_static \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DPSXRECOMP_REQUIRE_GAME_C=ON \
+            -DPSXRECOMP_FORCE_SETUP_HOST=OFF \
+            -DPSXRECOMP_ALLOW_NO_BIOS=OFF \
+            -DPSX_SETUP_WIZARD=ON \
+            -DPSX_NETPLAY=ON \
+            -DBUILD_TESTING=OFF \
+            -DPSX_GAME_VERSION="${{ steps.ver.outputs.game }}" \
+            "${EXTRA[@]}" 2>&1 | tee build-android-configure.log
+          grep -q 'linking generated game C (full runtime)' build-android-configure.log \
+            || { echo "::error::configure did not link the generated game C"; exit 1; }
+
+      - name: Build native libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -o pipefail
+          if ! cmake --build build-android --target psx-runtime -j"$(nproc)" > build-android.log 2>&1; then
+            grep -E "error:|Error |undefined reference|undefined symbol" build-android.log | head -60 || true
+            tail -80 build-android.log
+            exit 1
+          fi
+          tail -5 build-android.log
+          find build-android -name 'libmain.so' -o -name 'libSDL3*.so' | xargs ls -la
+
+      - name: Stage APK inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP=android/app/src/main
+          B=build-android
+          mkdir -p "$APP/jniLibs/arm64-v8a" "$APP/assets" "$APP/java/org/libsdl"
+          MAIN="$(find "$B" -name libmain.so | head -n1)"
+          SDLSO="$(find "$B" -name 'libSDL3.so' | head -n1)"
+          [[ -n "$SDLSO" ]] || SDLSO="$(find "$B" -name 'libSDL3.so.*' | head -n1)"
+          STRIP="$(find "${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME}}" -name llvm-strip -type f | head -n1)"
+          cp "$MAIN" "$APP/jniLibs/arm64-v8a/libmain.so"
+          cp -L "$SDLSO" "$APP/jniLibs/arm64-v8a/libSDL3.so"
+          "$STRIP" --strip-unneeded "$APP/jniLibs/arm64-v8a/"*.so
+          ls -la "$APP/jniLibs/arm64-v8a"
+          # SDL's Java glue, from the exact SDL source that was built.
+          SDLSRC="$(find "$B" "${GITHUB_WORKSPACE}/.cache" -type d -path '*android-project/app/src/main/java/org/libsdl/app' 2>/dev/null | head -n1)"
+          [[ -n "$SDLSRC" ]] || { echo "::error::SDL Java sources not found"; exit 1; }
+          cp -r "$SDLSRC" "$APP/java/org/libsdl/"
+          # Runtime data -> payload.zip (unpacked on the device by SetupActivity).
+          P=payload-stage
+          rm -rf "$P"; mkdir -p "$P"
+          for f in assets bios mods game.toml game_options.toml psx_game_version.txt; do
+            [[ -e "$B/$f" ]] && cp -r "$B/$f" "$P/"
+          done
+          cp "$B"/*.execution.json "$P/" 2>/dev/null || true
+          ( cd "$P" && zip -qr -X "../$APP/assets/payload.zip" . )
+          sha256sum "$APP/assets/payload.zip" | cut -d' ' -f1 > "$APP/assets/payload.stamp"
+          unzip -l "$APP/assets/payload.zip" | tail -1
+
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+
+      - name: Build APK
+        shell: bash
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KS_KEYPASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          SIGN=()
+          if [[ -n "${KS_B64:-}" ]]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            SIGN=(-PtgKeystore="$RUNNER_TEMP/release.keystore" -PtgKeystorePassword="$KS_PASS"
+                  -PtgKeyAlias="$KS_ALIAS" -PtgKeyPassword="$KS_KEYPASS")
+            echo "Signing with the repository keystore"
+          else
+            echo "Signing with the public test key (android/trapgunner-test.keystore)"
+          fi
+          cd android
+          gradle --no-daemon assembleRelease \
+            -PtgVersionName="${{ steps.ver.outputs.name }}" \
+            -PtgVersionCode="${{ steps.ver.outputs.code }}" "${SIGN[@]}"
+          OUT="../TrapGunner-${{ steps.ver.outputs.name }}-arm64.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$OUT"
+          ls -la "$OUT"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: TrapGunner-${{ steps.ver.outputs.name }}-arm64
+          path: TrapGunner-*-arm64.apk
+          if-no-files-found: error
+
+      - name: Publish android-preview pre-release
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-preview
+          name: Android preview ${{ steps.ver.outputs.name }}
+          prerelease: true
+          make_latest: false
+          files: TrapGunner-*-arm64.apk
+          body: |
+            Trap Gunner for Android (arm64), built from `${{ github.sha }}`.
+            Install the APK, open it, and pick your own disc image (the .cue with
+            all of its .bin tracks, or a .chd). Controllers work; without one an
+            on-screen pad appears.
