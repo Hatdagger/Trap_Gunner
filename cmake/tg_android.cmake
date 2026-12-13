@@ -168,6 +168,70 @@ function(tg_android_apply target)
         _tg_replace(_c "int main(int argc, char** argv) {"
                        "extern \"C\" int tg_runtime_main(int argc, char** argv) {")
     endif()
+    if(ANDROID)
+        # Player 1 follows the controller actually in use. The runtime binds
+        # P1 to the FIRST controller Android lists, and Android tablets often
+        # list a built-in input device as a game controller ahead of the
+        # real pad (the launcher reads every pad, so menus still worked).
+        _tg_insert(_c "static PadSources pad_sources_for(const PlayerInput& p, bool dev_here) {"
+[=[/* Trap Gunner Android (cmake/tg_android.cmake): player 1 follows the pad in
+ * use. A button press (or a stick pushed well past centre) on any controller
+ * that no other seat holds moves player 1 onto it. Only while no other local
+ * seat is set to a controller, so local two-player routing is untouched. */
+static void tg_android_follow_active_pad(PlayerInput& p) {
+    for (int o = 1; o < PSX_MAX_PLAYERS; ++o)
+        if (g_players[o].kind == 2) return;
+    static bool listed = false;
+    const int n = SDL_NumJoysticks();
+    if (!listed) {
+        listed = true;
+        for (int i = 0; i < n; i++) {
+            const char* jn = SDL_GetJoystickNameForID(SDL_JoystickGetDeviceInstanceID(i));
+            std::fprintf(stdout, "tg_android: input device %d: %s%s\n", i,
+                         jn ? jn : "(unnamed)",
+                         SDL_IsGameController(i) ? " [game controller]" : "");
+        }
+    }
+    for (int i = 0; i < n; i++) {
+        if (!SDL_IsGameController(i)) continue;
+        const SDL_JoystickID inst = SDL_JoystickGetDeviceInstanceID(i);
+        if (p.handle && inst == p.instance) continue;
+        if (device_claimed_by_other(0, inst)) continue;
+        SDL_GameController* h = SDL_GameControllerFromInstanceID(inst);
+        if (!h) h = SDL_GameControllerOpen(i);
+        if (!h) continue;
+        bool active = false;
+        for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX && !active; b++)
+            if (SDL_GameControllerGetButton(h, (SDL_GameControllerButton)b)) active = true;
+        if (!active) {
+            const int lx = SDL_GameControllerGetAxis(h, SDL_CONTROLLER_AXIS_LEFTX);
+            const int ly = SDL_GameControllerGetAxis(h, SDL_CONTROLLER_AXIS_LEFTY);
+            if (lx > 20000 || lx < -20000 || ly > 20000 || ly < -20000) active = true;
+        }
+        if (!active) continue;
+        p.handle = h;
+        p.instance = inst;
+        p.preferred_instance = inst;
+        SDL_JoystickGUID g = SDL_JoystickGetDeviceGUID(i);
+        SDL_JoystickGetGUIDString(g, p.guid, (int)sizeof(p.guid));
+        const char* name = SDL_GameControllerName(h);
+        p.steering_wheel = psx_controller_name_is_wheel(name);
+        p.rumble_known = false;
+        p.rumble_warned = false;
+        std::fprintf(stdout, "tg_android: player 1 now on controller (instance %d): %s\n",
+                     (int)inst, name ? name : "(unnamed)");
+        return;
+    }
+}
+
+]=] BEFORE)
+        _tg_insert(_c "    PlayerInput& p = g_players[s];
+    const int  player  = s + 1;             /* keybinds.ini section (1..5) */
+    /* Opt-in dev merge: P1 is driven by the keyboard AND every connected"
+"    if (s == 0 && g_players[0].kind == 2)
+        tg_android_follow_active_pad(g_players[0]);   /* Trap Gunner Android */
+" BEFORE)
+    endif()
     get_filename_component(_home "${PSXRECOMP_ROOT}/runtime/src/main.cpp" DIRECTORY)
     _tg_android_write("main.cpp" "${_c}" _main_out)
     _tg_android_swap(${target} "${_main}" "${_main_out}" "${_home}")
