@@ -1,0 +1,5 @@
+# The game's own files never go in the repo
+SLUS_006.79
+SLUS_006.79.linked
+*.EXE
+link.sym
