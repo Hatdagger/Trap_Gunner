@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- mkpsxiso project for the link test disc. No license data: boots on
+     MiSTer, emulators and modded / ODE consoles. -->
+<iso_project image_name="LINKTEST.bin" cue_sheet="LINKTEST.cue">
+  <track type="data">
+    <identifiers system="PLAYSTATION" application="PLAYSTATION" volume="LINKTEST" volume_set="LINKTEST" publisher="TRAP GUNNER LINK" />
+    <directory_tree>
+      <file name="SYSTEM.CNF" type="data" source="SYSTEM.CNF" />
+      <file name="LINKTEST.EXE" type="data" source="LINKTEST.EXE" />
+      <dummy sectors="1024" />
+    </directory_tree>
+  </track>
+</iso_project>
