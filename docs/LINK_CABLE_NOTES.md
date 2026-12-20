@@ -5,10 +5,11 @@ play VS with each console drawing its own player's full-screen WIDE view
 (the recomp's online versus, see SPLITSCREEN_NOTES.md). Target: real
 hardware first; MiSTer later.
 
-Everything below comes from static analysis of the code in `generated/`
-(no disc, no data section, no overlays). `tools/re/tg_static.py` rebuilds
-the instruction words, a disassembly and the direct call graph from it.
-Items marked **verify** need the real EXE in Ghidra or a debugger
+Sources: the code in `generated/` (`tools/re/tg_static.py` rebuilds the
+instruction words and direct call graph from it) and the user's own dump of
+SLUS_006.79 (sha256 matches disc_probe.json; never commit it), scanned with
+`tools/re/tg_caves.py`.
+Items marked **verify** need a debugger
 (PCSX-Redux / no$psx).
 
 ## Controllers
@@ -58,7 +59,7 @@ the same buttons. The patch must:
 | Address | What |
 |---|---|
 | 0x80015070 | Game `rand()`: LCG `s = s * 0x41C64E6D + 0x3039`, returns `(s >> 16) & 0x7FFF` |
-| 0x80108A8C (gp+0x18) | Its state. The only store in main-EXE code is inside rand itself: never reseeded there. Initial value from the data section. **verify** in overlays |
+| 0x80108A8C (gp+0x18) | Its state. Starts at 1 (EXE data). The only store in the EXE is inside rand itself: never reseeded |
 | 0x8009E2B8 / 0x8009E2E8 | libc `rand` / `srand`, state 0x80136B20. libc rand has one caller (0x80075258) |
 
 The game RNG is called from 359 sites in 145 functions. Because it is never
@@ -78,19 +79,27 @@ while only drawing.
 
 ## Free space for patch code
 
-Not settled from here: the data section (0x800FFC10..0x80109800) and the
-overlays are not in `generated/`. Unreached-code scans are unreliable
-because battle setup and task handlers are reached through pointers.
-Candidates to check with the real EXE and a RAM watch over a full match:
+EXE layout (header + crt0 at 0x8009E1BC): one 0xF9800-byte image at
+0x80010000. Code to 0x800FFC10, then data; bss 0x801093A0..0x8013C2F8 is
+zeroed by crt0 (it overlaps the last 0x460 bytes of the image). Heap from
+0x8013C2FC to 0x801F8000, stack reserve 0x8000 under 0x801FFFF0. The game
+keeps fixed buffers up to at least 0x801F1000 (table at 0x80108C10), so the
+top of RAM is not safely free. The image has no filler runs; every file the
+EXE names is data (PAK/MOT/SND/STR/XA), so there are no code overlays.
 
-- 0x800CADFC..0x800CB560 (0x764 bytes): a hole in the recompiled code with
-  no instruction words. Could be data or dead code. **verify**
-- Between the battle packet buffers' end (0x801EC000 per
-  SPLITSCREEN_NOTES) and the stack (0x801FFFF0). **verify** stack depth
-- Debug / unused library functions found in Ghidra with no xrefs at all.
+`tools/re/tg_caves.py` finds 0x5BE0 bytes of code that nothing references
+(no jal/j/branch, no built address, no pointer word anywhere in the EXE),
+in 91 runs. The two largest:
 
-Budget: about 1.5 KB code (SIO1 driver, exchange, barrier, block update,
-view-byte and HUD-mask hooks) plus about 64 bytes of data.
+| Range | Size | What it is |
+|---|---|---|
+| **0x800922E0..0x80092AE0** | 0x800 | Object routine (a0, a1 with a1+0x110, table 0x800D10FC). Its siblings (0x80076E7C, 0x8008358C, 0x80091B3C, 0x80096114) are each called once by their owner; this one has no caller |
+| **0x80083DD0..0x800844B4** | 0x6E4 | Same family, also never called |
+
+Together 0xEE4 bytes (about 3.8 KB), more than the ~1.5 KB the patch needs:
+driver + exchange in the first, hooks in the second. Before relying on
+them: fill both ranges with `break` instructions, play menus, story, VS
+and options in PCSX-Redux, and confirm nothing traps.
 
 ## Hooks reused from the recomp (addresses in the original EXE)
 
@@ -104,8 +113,8 @@ view-byte and HUD-mask hooks) plus about 64 bytes of data.
 
 ## Next steps
 
-1. Load SLUS_006.79 into Ghidra (ghidra_psx_ldr) and check every **verify**.
-2. In PCSX-Redux: break on 0x8001546C and 0x800BD578 to confirm the 60 Hz
+1. PCSX-Redux: run the `break`-fill test on the two caves above.
+2. PCSX-Redux: break on 0x8001546C and 0x800BD578 to confirm the 60 Hz
    callback vs. 30 fps tick, and watch gp+0x18 across menus.
-3. Pick the code cave, then write the SIO1 driver and a ping test patch
-   (armips over the EXE, rebuild with mkpsxiso).
+3. Write the SIO1 driver and a ping test patch into 0x800922E0 (armips over
+   the EXE, rebuild the disc with mkpsxiso), and test on two PS1s.
